@@ -1,0 +1,83 @@
+# Builds the site and, on main, publishes it to https://office-susilova.cz.
+#   push to main   build + publish
+#   pull request   build only, no access to the server
+#   manual run     dry run by default: lists what would be uploaded
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only list what would be uploaded
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+# Real deploys run one at a time and are never cancelled halfway. Pull requests
+# and dry runs have their own groups, so they cannot push a waiting deploy out.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || inputs.dry_run && 'dry-run' || 'production' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+        env:
+          CI: false # with CI=true the existing lint warnings would fail the build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build
+          path: build
+          include-hidden-files: true # .htaccess, to compare it with the server
+          if-no-files-found: error
+          retention-days: 7
+
+  # A separate job, so that npm packages never run next to the server login.
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      LIVE_URL: https://office-susilova.cz
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: build
+          path: build
+      - name: Save the live index.html
+        run: python3 .github/scripts/deploy.py --backup live-backup
+        env: &server
+          FTP_HOST: ${{ secrets.FTP_HOST }}
+          FTP_USER: ${{ secrets.FTP_USER }}
+          FTP_PASS: ${{ secrets.FTP_PASS }}
+          FTP_REMOTE_DIR: ${{ secrets.FTP_REMOTE_DIR }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: previous-index-html
+          path: live-backup
+          if-no-files-found: error
+          retention-days: 90
+      - name: Publish and check the live site
+        run: python3 -u .github/scripts/deploy.py ${{ inputs.dry_run && '--dry-run' || '' }}
+        env: *server
