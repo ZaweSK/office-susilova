@@ -64,8 +64,9 @@ no automated tests, so check changes in the preview.
 
 **Add a photo**
 1. Shrink a copy: JPEG, longest side at most 2400 px, ideally under 500 KB. Never
-   commit camera originals. This command also removes hidden data such as GPS location:
-   `npx --yes sharp-cli -i original.jpg -o public/officeImages/new_name.jpg -q 75 resize 2400 2400 --fit inside --withoutEnlargement`
+   commit camera originals. This command also turns phone photos upright and removes
+   hidden data such as GPS location:
+   `npx --yes sharp-cli -i original.jpg -o public/officeImages/new_name.jpg -q 75 rotate -- resize 2400 2400 --fit inside --withoutEnlargement`
    (iPhone HEIC files need converting to JPEG first.)
 2. Name it with plain letters, digits, `_` or `-`: no spaces or accents. Upper and
    lower case must match the code exactly, or it works on your computer but not live.
